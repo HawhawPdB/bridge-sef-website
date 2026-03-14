@@ -2,107 +2,120 @@ import fs from 'fs';
 import path from 'path';
 
 // --- CONFIGURATION ---
-const SEPARATOR = ','; // Change en ';' si tes colonnes se mélangent
-const CSV_FOLDER = './csv_data'; // Le dossier où tu mets tous tes CSV
+const CSV_ROOT_FOLDER = './csv_data'; 
+const OUTPUT_FILE = './src/database_export.js';
+const SEPARATOR = ','; 
 // ---------------------
 
-// On prépare les deux objets globaux
 const base2J = {};
 const base4J = {};
 
-// Fonctions de formatage
-const formatValue = (val) => {
-  if (!val || val.trim() === '') return '-';
-  return val.replace(/p/g, '+').replace(/j/g, '-').trim();
+// 1. GESTION DES VIRGULES DANS LE TEXTE (Guillemets Excel)
+const splitCsvLine = (line) => {
+  const result = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let char of line) {
+    if (char === '"') inQuotes = !inQuotes;
+    else if (char === SEPARATOR && !inQuotes) {
+      result.push(cur);
+      cur = '';
+    } else cur += char;
+  }
+  result.push(cur);
+  return result;
 };
 
+// 2. RECHERCHE RÉCURSIVE DES FICHIERS
+const getAllCsvFiles = (dirPath, arrayOfFiles = []) => {
+  const files = fs.readdirSync(dirPath);
+  files.forEach((file) => {
+    const fullPath = path.join(dirPath, file);
+    if (fs.statSync(fullPath).isDirectory()) {
+      arrayOfFiles = getAllCsvFiles(fullPath, arrayOfFiles);
+    } else if (file.endsWith('.csv')) {
+      arrayOfFiles.push(fullPath);
+    }
+  });
+  return arrayOfFiles;
+};
+
+// 3. NETTOYAGE DES VALEURS (Accents & Symboles)
+const formatValue = (val) => {
+  if (!val || val.trim() === '') return '-';
+  return val.replace(/"/g, '').replace(/p/g, '+').replace(/j/g, '-').trim();
+};
+
+// 4. PROTECTION DE "PASSE" ET FORMATAGE SÉQUENCE
 const formatSequence = (seq) => {
   if (!seq) return "";
   return seq
     .toString()
-    .toUpperCase()      // On met tout en majuscules pour éviter p vs P
+    .replace(/passe/gi, '@@@') // Protège Passe, PASSE, passe...
+    .toUpperCase()
     .replace(/T/g, '♣')
     .replace(/K/g, '♦')
     .replace(/C/g, '♥')
-    .replace(/P/g, '♠')  // Plus simple : on remplace tous les P par ♠
-    .replace(/\./g, '-') // On transforme les points en tirets
+    .replace(/P/g, '♠')
+    .replace(/@@@/g, 'PASSE') // Remet en PASSE propre
+    .replace(/\./g, '-') 
+    .replace(/"/g, '')
     .trim();
 };
-// Vérifier si le dossier existe, sinon on le crée pour éviter une erreur
-if (!fs.existsSync(CSV_FOLDER)){
-    fs.mkdirSync(CSV_FOLDER);
-    console.log(`📁 Dossier '${CSV_FOLDER}' créé ! Mets tes fichiers CSV dedans et relance le script.`);
-    process.exit();
+
+// --- EXÉCUTION ---
+
+if (!fs.existsSync(CSV_ROOT_FOLDER)) {
+  console.error(`❌ Dossier '${CSV_ROOT_FOLDER}' introuvable.`);
+  process.exit();
 }
 
-// Lister tous les fichiers .csv dans le dossier
-const files = fs.readdirSync(CSV_FOLDER).filter(file => file.endsWith('.csv'));
+const allFiles = getAllCsvFiles(CSV_ROOT_FOLDER);
+console.log(`🔍 ${allFiles.length} fichiers trouvés. Fusion en cours...`);
 
-if (files.length === 0) {
-    console.log(`⚠️ Aucun fichier .csv trouvé dans le dossier '${CSV_FOLDER}'.`);
-    process.exit();
-}
+allFiles.forEach(filePath => {
+  // 💡 L'astuce pour les accents : lire en 'latin1' (format Excel Windows)
+  const buffer = fs.readFileSync(filePath);
+  const fileContent = buffer.toString('latin1'); 
+  
+  const lines = fileContent.split(/\r?\n/);
+  console.log(`   📖 Lecture : ${path.basename(filePath)}`);
 
-console.log(`🔍 Trouvé ${files.length} fichier(s) CSV. Début de la fusion...`);
+  lines.forEach((line, index) => {
+    if (index === 0 || !line.trim()) return;
 
-// Boucler sur chaque fichier trouvé
-files.forEach(file => {
-    const filePath = path.join(CSV_FOLDER, file);
-    const csvData = fs.readFileSync(filePath, 'utf8');
-    const lines = csvData.split('\n');
+    const parts = splitCsvLine(line);
+    if (parts.length < 3) return;
 
-    console.log(`   Lecture de : ${file} (${lines.length - 1} lignes)`);
+    const modeStr = parts[0].trim();
+    const seq = parts[1];
+    if (!seq) return;
 
-    for (let i = 1; i < lines.length; i++) {
-        const line = lines[i].trim();
-        if (!line) continue; 
+    const realSequence = formatSequence(seq);
+    const dataObj = {
+      h: formatValue(parts[2]),
+      dist: {
+        '♣': formatValue(parts[3]),
+        '♦': formatValue(parts[4]),
+        '♥': formatValue(parts[5]),
+        '♠': formatValue(parts[6])
+      },
+      desc: (parts[8] || parts[7] || '').replace(/"/g, '').trim()
+    };
 
-        const parts = line.split(SEPARATOR);
+    const goesTo2 = modeStr === '2' || modeStr === '' || modeStr.toLowerCase().includes('tous');
+    const goesTo4 = modeStr === '4' || modeStr === '' || modeStr.toLowerCase().includes('tous');
 
-        if (parts.length === 1 && line.includes(';')) {
-            console.log(`   ⚠️ Ligne ignorée dans ${file} : Mauvais séparateur. Mettre SEPARATOR = ';' ?`);
-            continue;
-        }
-
-        const modeStr = parts[0] ? parts[0].trim() : '';
-        const seq = parts[1];
-        const honneur = parts[2];
-        const trefle = parts[3];
-        const carreau = parts[4];
-        const coeur = parts[5];
-        const pique = parts[6];
-        const description = parts[8] || parts[7] || ''; 
-
-        if (!seq) continue;
-
-        const realSequence = formatSequence(seq);
-        const dataObj = {
-            h: formatValue(honneur),
-            dist: {
-                '♣': formatValue(trefle),
-                '♦': formatValue(carreau),
-                '♥': formatValue(coeur),
-                '♠': formatValue(pique)
-            },
-            desc: description.trim()
-        };
-
-        const goesTo2 = modeStr === '2' || modeStr === '' || modeStr.toLowerCase().includes('tous');
-        const goesTo4 = modeStr === '4' || modeStr === '' || modeStr.toLowerCase().includes('tous');
-
-        if (goesTo2) base2J[realSequence] = dataObj;
-        if (goesTo4) base4J[realSequence] = dataObj;
-    }
+    if (goesTo2) base2J[realSequence] = dataObj;
+    if (goesTo4) base4J[realSequence] = dataObj;
+  });
 });
 
-// Générer le fichier final dans ton dossier src/
-const outputCode = `// Fichier généré automatiquement depuis tes fichiers CSV
+const outputCode = `// Généré le ${new Date().toLocaleString()}\n` +
+  `export const sefDatabase2Players = ${JSON.stringify(base2J, null, 2)};\n\n` +
+  `export const sefDatabase4Players = ${JSON.stringify(base4J, null, 2)};`;
 
-export const sefDatabase2Players = ${JSON.stringify(base2J, null, 2)};
+fs.writeFileSync(OUTPUT_FILE, outputCode, 'utf8');
 
-export const sefDatabase4Players = ${JSON.stringify(base4J, null, 2)};
-`;
-
-fs.writeFileSync('./src/database_export.js', outputCode, 'utf8');
-
-console.log('✅ Fusion et conversion terminées avec succès ! Le fichier ./src/database_export.js est à jour.');
+console.log(`\n✅ Conversion réussie !`);
+console.log(`   Fichier : ${OUTPUT_FILE}`);

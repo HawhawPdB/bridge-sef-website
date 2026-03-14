@@ -1,0 +1,13 @@
+Mode,Sequence,Honneur,T,K,C,P,Description
+2,2SA,20j21,0j5,0j5,0j4,0j4,
+,,,,,,,
+2,2SA.3SA,5j11,,,,,Main régulière ou semi-régulière
+2,2SA.4SA,12,,,,,Main régulière ou semi-régulière
+2,2SA.5SA,16,,,,,Main régulière ou semi-régulière
+2,2SA.6SA,13j15,,,,,Main régulière ou semi-régulière
+2,2SA.7SA,17,,,,,Main régulière ou semi-régulière
+,,,,,,,
+2,2SA.4SA.Passe,20,2j5,2j5,2j4,2j4,Main minimale
+2,2SA.4SA.6SA,21,2j5,2j5,2j4,2j4,Main Maximale
+2,2SA.5SA.6SA,20,2j5,2j5,2j4,2j4,Main minimale
+2,2SA.5SA.7SA,21,2j5,2j5,2j4,2j4,Main Maximale
